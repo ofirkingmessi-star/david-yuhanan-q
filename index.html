@@ -440,7 +440,10 @@ function compact(cut){
     if(!ch.length&&!a.other.trim()){ok.push(s.title);return}
     L.push('▪ '+s.title+': '+ch.map(o=>tx(o.t).slice(0,45)+' ← '+at(o,ansOf(a,o))).concat(a.other.trim()?['אחר: „'+tx(a.other)+'”']:[]).join(' | '))});
   if(ok.length)L.push('▪ מושלם: '+ok.join(', '));
-  PT.forEach((Pt,pi)=>L.push('▪ '+Pt.title+': '+pLines(pi,cut||300).join(' | ')));
+  // כל ה"נכון" של חלק בשורה אחת, ושאר התשובות במלואן (cut=0 = בלי חיתוך)
+  PT.forEach((Pt,pi)=>{const ok=[],rest=[];Pt.items.forEach((it,ii)=>{if(it.kind==='info')return;const x=st.parts[pi][ii];
+    if(it.kind==='confirm'&&x.v==='yes')ok.push(it.short||it.label);else rest.push((it.short||it.label)+' ← '+pTxt(it,x,cut))});
+    L.push('▪ '+Pt.title+': '+rest.concat(ok.length?['✓ נכון: '+ok.join(', ')]:[]).join(' | '))});
   if(DS.length){const D=[];DS.forEach(d=>d.items.forEach(q=>{if(q.when&&!when(q))return;const x=dOf(q.id);
     const t=(x.text||'').trim()?'„'+tx(x.text)+'”':(x.many||[]).length?x.many.join(', '):x.pick;if(t)D.push((SHORT[q.id]||q.id)+': '+t)}));
     if(D.length)L.push('▪ עיצוב: '+D.join(' | '))}
@@ -455,11 +458,20 @@ function tallyUrl(path,extra){
   const base=new URLSearchParams(Object.assign({},extra,{client:C.id}));
   files().filter(f=>!f.video).slice(0,6).forEach((f,i)=>base.set('f'+(i+1),(i+1)+'. '+f.name+(f.spec?' ('+f.spec+')':'')));
   const head='https://tally.so/'+path+'/'+encodeURIComponent(C.tallyId)+'?'+base.toString()+'&answers=';
-  const pre=C.web3key?'גיבוי מקוצר. המלא במייל נפרד "שאלון הושלם".\n':'';
-  const fits=t=>head.length+encodeURIComponent(t).length<=7000;
-  for(const cut of [0,300,150,80,40,15]){const t=pre+compact(cut);if(fits(t))return head+encodeURIComponent(t)}
-  let t=pre+compact(15);while(t.length>20&&!fits(t+'…'))t=t.slice(0,Math.floor(t.length*.9));
-  return head+encodeURIComponent(t+'…')}
+  // תקציב: 11,000 תווים (נמדד 6.12.2026: עד 14,250 עובר, 14,312 נדחה. השאר מרווח ל-embed.js ולעוגיות)
+  const MAX=11000,fits=t=>head.length+encodeURIComponent(t).length<=MAX;
+  // 1. הכול במלואו, טקסט רגיל
+  const full='כל התשובות, במלואן:\n'+compact(0);if(fits(full))return head+encodeURIComponent(full);
+  // 2. הכול במלואו, בקוד (אות עברית = תו אחד במקום 6). מדביקים ל-Claude והוא מפענח
+  const cp='NP1 · קוד, להדביק ל-Claude:\n';
+  for(const cut of [0,300,150,80]){const t=cp+npCode(compact(cut));if(fits(t))return head+encodeURIComponent(t)}
+  let t=cp+npCode(compact(40));while(t.length>40&&!fits(t))t=t.slice(0,Math.floor(t.length*.9));
+  return head+encodeURIComponent(t)}
+// קוד NP1: א–ת ← a–z ו-A, רווח ← _, שורה חדשה ← -, ספרות ו-.!*()' כמו שהם, כל תו אחר ← ~ ואחריו התו עצמו
+function npCode(s){const H='abcdefghijklmnopqrstuvwxyzA';let o='';
+  for(const ch of s){const c=ch.charCodeAt(0);
+    o+=c>=0x5D0&&c<=0x5EA?H[c-0x5D0]:ch===' '?'_':ch==='\n'?'-':/^[0-9.!*()']$/.test(ch)?ch:'~'+ch}
+  return o}
 // ===== שליחת כל התשובות במלואן (Web3Forms: בקשת POST, בלי מגבלת אורך כמו בקישור). מייל אליך =====
 async function sendAnswers(){
   const sum=summary();
